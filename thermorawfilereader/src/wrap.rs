@@ -111,9 +111,9 @@ impl ActivationT {
     }
 }
 
-impl PrecursorT {
+impl<'a> PrecursorT<'a> {
     pub fn iter_activations(&self) -> impl Iterator<Item = &ActivationT> + '_ {
-        [self.activation(), self.activation2()].into_iter().filter(|v| v.is_valid())
+        [self.activation(), self.activation2()].into_iter().flatten().filter(|v| v.is_valid())
     }
 }
 
@@ -183,8 +183,12 @@ impl RawSpectrum {
         self.view().mode()
     }
 
-    pub fn precursor(&self) -> Option<&PrecursorT> {
-        self.view().precursor()
+    pub fn precursors(&self) -> Option<Vector<'_, flatbuffers::ForwardsUOffset<PrecursorT<'_>>>> {
+        self.view().precursors()
+    }
+
+    pub fn precursor(&self) -> Option<PrecursorT<'_>> {
+        self.precursors().iter().flatten().next()
     }
 
     pub fn ms_order(&self) -> MSOrder {
@@ -1046,6 +1050,8 @@ pub struct RawFileReader {
 }
 
 unsafe impl Send for RawFileReader {}
+
+/// Synchronized access is controlled by .NET
 unsafe impl Sync for RawFileReader {}
 
 impl Drop for RawFileReader {
@@ -1433,7 +1439,7 @@ impl RawFileReader {
                 "{}|{:?} -> {:?} | has data? {}",
                 descr.index(),
                 descr.polarity(),
-                descr.precursor(),
+                descr.precursors(),
                 descr.data().is_some()
             );
             println!("Filter: {}", descr.filter_string().unwrap());

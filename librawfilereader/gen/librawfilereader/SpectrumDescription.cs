@@ -25,7 +25,8 @@ public struct SpectrumDescription : IFlatbufferObject
   public double Time { get { int o = __p.__offset(8); return o != 0 ? __p.bb.GetDouble(o + __p.bb_pos) : (double)0.0; } }
   public librawfilereader.Polarity Polarity { get { int o = __p.__offset(10); return o != 0 ? (librawfilereader.Polarity)__p.bb.GetSbyte(o + __p.bb_pos) : librawfilereader.Polarity.Positive; } }
   public librawfilereader.SpectrumMode Mode { get { int o = __p.__offset(12); return o != 0 ? (librawfilereader.SpectrumMode)__p.bb.GetSbyte(o + __p.bb_pos) : librawfilereader.SpectrumMode.Profile; } }
-  public librawfilereader.PrecursorT? Precursor { get { int o = __p.__offset(14); return o != 0 ? (librawfilereader.PrecursorT?)(new librawfilereader.PrecursorT()).__assign(o + __p.bb_pos, __p.bb) : null; } }
+  public librawfilereader.PrecursorT? Precursors(int j) { int o = __p.__offset(14); return o != 0 ? (librawfilereader.PrecursorT?)(new librawfilereader.PrecursorT()).__assign(__p.__indirect(__p.__vector(o) + j * 4), __p.bb) : null; }
+  public int PrecursorsLength { get { int o = __p.__offset(14); return o != 0 ? __p.__vector_len(o) : 0; } }
   public librawfilereader.SpectrumData? Data { get { int o = __p.__offset(16); return o != 0 ? (librawfilereader.SpectrumData?)(new librawfilereader.SpectrumData()).__assign(__p.__indirect(o + __p.bb_pos), __p.bb) : null; } }
   public string FilterString { get { int o = __p.__offset(18); return o != 0 ? __p.__string(o + __p.bb_pos) : null; } }
 #if ENABLE_SPAN_T
@@ -38,13 +39,45 @@ public struct SpectrumDescription : IFlatbufferObject
   public librawfilereader.MSOrder MsOrder { get { int o = __p.__offset(22); return o != 0 ? (librawfilereader.MSOrder)__p.bb.GetShort(o + __p.bb_pos) : librawfilereader.MSOrder.Unknown; } }
   public librawfilereader.ScanMode ScanMode { get { int o = __p.__offset(24); return o != 0 ? (librawfilereader.ScanMode)__p.bb.Get(o + __p.bb_pos) : librawfilereader.ScanMode.Full; } }
 
+  public static Offset<librawfilereader.SpectrumDescription> CreateSpectrumDescription(FlatBufferBuilder builder,
+      int index = 0,
+      byte ms_level = 2,
+      double time = 0.0,
+      librawfilereader.Polarity polarity = librawfilereader.Polarity.Positive,
+      librawfilereader.SpectrumMode mode = librawfilereader.SpectrumMode.Profile,
+      VectorOffset precursorsOffset = default(VectorOffset),
+      Offset<librawfilereader.SpectrumData> dataOffset = default(Offset<librawfilereader.SpectrumData>),
+      StringOffset filter_stringOffset = default(StringOffset),
+      Offset<librawfilereader.AcquisitionT> acquisitionOffset = default(Offset<librawfilereader.AcquisitionT>),
+      librawfilereader.MSOrder ms_order = librawfilereader.MSOrder.Unknown,
+      librawfilereader.ScanMode scan_mode = librawfilereader.ScanMode.Full) {
+    builder.StartTable(11);
+    SpectrumDescription.AddTime(builder, time);
+    SpectrumDescription.AddAcquisition(builder, acquisitionOffset);
+    SpectrumDescription.AddFilterString(builder, filter_stringOffset);
+    SpectrumDescription.AddData(builder, dataOffset);
+    SpectrumDescription.AddPrecursors(builder, precursorsOffset);
+    SpectrumDescription.AddIndex(builder, index);
+    SpectrumDescription.AddMsOrder(builder, ms_order);
+    SpectrumDescription.AddScanMode(builder, scan_mode);
+    SpectrumDescription.AddMode(builder, mode);
+    SpectrumDescription.AddPolarity(builder, polarity);
+    SpectrumDescription.AddMsLevel(builder, ms_level);
+    return SpectrumDescription.EndSpectrumDescription(builder);
+  }
+
   public static void StartSpectrumDescription(FlatBufferBuilder builder) { builder.StartTable(11); }
   public static void AddIndex(FlatBufferBuilder builder, int index) { builder.AddInt(0, index, 0); }
   public static void AddMsLevel(FlatBufferBuilder builder, byte msLevel) { builder.AddByte(1, msLevel, 2); }
   public static void AddTime(FlatBufferBuilder builder, double time) { builder.AddDouble(2, time, 0.0); }
   public static void AddPolarity(FlatBufferBuilder builder, librawfilereader.Polarity polarity) { builder.AddSbyte(3, (sbyte)polarity, 1); }
   public static void AddMode(FlatBufferBuilder builder, librawfilereader.SpectrumMode mode) { builder.AddSbyte(4, (sbyte)mode, 2); }
-  public static void AddPrecursor(FlatBufferBuilder builder, Offset<librawfilereader.PrecursorT> precursorOffset) { builder.AddStruct(5, precursorOffset.Value, 0); }
+  public static void AddPrecursors(FlatBufferBuilder builder, VectorOffset precursorsOffset) { builder.AddOffset(5, precursorsOffset.Value, 0); }
+  public static VectorOffset CreatePrecursorsVector(FlatBufferBuilder builder, Offset<librawfilereader.PrecursorT>[] data) { builder.StartVector(4, data.Length, 4); for (int i = data.Length - 1; i >= 0; i--) builder.AddOffset(data[i].Value); return builder.EndVector(); }
+  public static VectorOffset CreatePrecursorsVectorBlock(FlatBufferBuilder builder, Offset<librawfilereader.PrecursorT>[] data) { builder.StartVector(4, data.Length, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreatePrecursorsVectorBlock(FlatBufferBuilder builder, ArraySegment<Offset<librawfilereader.PrecursorT>> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreatePrecursorsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<Offset<librawfilereader.PrecursorT>>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartPrecursorsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
   public static void AddData(FlatBufferBuilder builder, Offset<librawfilereader.SpectrumData> dataOffset) { builder.AddOffset(6, dataOffset.Value, 0); }
   public static void AddFilterString(FlatBufferBuilder builder, StringOffset filterStringOffset) { builder.AddOffset(7, filterStringOffset.Value, 0); }
   public static void AddAcquisition(FlatBufferBuilder builder, Offset<librawfilereader.AcquisitionT> acquisitionOffset) { builder.AddOffset(8, acquisitionOffset.Value, 0); }
@@ -69,7 +102,7 @@ static public class SpectrumDescriptionVerify
       && verifier.VerifyField(tablePos, 8 /*Time*/, 8 /*double*/, 8, false)
       && verifier.VerifyField(tablePos, 10 /*Polarity*/, 1 /*librawfilereader.Polarity*/, 1, false)
       && verifier.VerifyField(tablePos, 12 /*Mode*/, 1 /*librawfilereader.SpectrumMode*/, 1, false)
-      && verifier.VerifyField(tablePos, 14 /*Precursor*/, 96 /*librawfilereader.PrecursorT*/, 8, false)
+      && verifier.VerifyVectorOfTables(tablePos, 14 /*Precursors*/, librawfilereader.PrecursorTVerify.Verify, false)
       && verifier.VerifyTable(tablePos, 16 /*Data*/, librawfilereader.SpectrumDataVerify.Verify, false)
       && verifier.VerifyString(tablePos, 18 /*FilterString*/, false)
       && verifier.VerifyTable(tablePos, 20 /*Acquisition*/, librawfilereader.AcquisitionTVerify.Verify, false)

@@ -11,45 +11,51 @@ using global::Google.FlatBuffers;
 
 public struct PrecursorT : IFlatbufferObject
 {
-  private Struct __p;
+  private Table __p;
   public ByteBuffer ByteBuffer { get { return __p.bb; } }
-  public void __init(int _i, ByteBuffer _bb) { __p = new Struct(_i, _bb); }
+  public static void ValidateVersion() { FlatBufferConstants.FLATBUFFERS_25_2_10(); }
+  public static PrecursorT GetRootAsPrecursorT(ByteBuffer _bb) { return GetRootAsPrecursorT(_bb, new PrecursorT()); }
+  public static PrecursorT GetRootAsPrecursorT(ByteBuffer _bb, PrecursorT obj) { return (obj.__assign(_bb.GetInt(_bb.Position) + _bb.Position, _bb)); }
+  public void __init(int _i, ByteBuffer _bb) { __p = new Table(_i, _bb); }
   public PrecursorT __assign(int _i, ByteBuffer _bb) { __init(_i, _bb); return this; }
 
-  public double Mz { get { return __p.bb.GetDouble(__p.bb_pos + 0); } }
-  public float Intensity { get { return __p.bb.GetFloat(__p.bb_pos + 8); } }
-  public int Charge { get { return __p.bb.GetInt(__p.bb_pos + 12); } }
-  public int ParentIndex { get { return __p.bb.GetInt(__p.bb_pos + 16); } }
-  public librawfilereader.IsolationWindowT IsolationWindow { get { return (new librawfilereader.IsolationWindowT()).__assign(__p.bb_pos + 24, __p.bb); } }
-  public librawfilereader.ActivationT Activation { get { return (new librawfilereader.ActivationT()).__assign(__p.bb_pos + 48, __p.bb); } }
-  public librawfilereader.ActivationT Activation2 { get { return (new librawfilereader.ActivationT()).__assign(__p.bb_pos + 72, __p.bb); } }
+  public double Mz { get { int o = __p.__offset(4); return o != 0 ? __p.bb.GetDouble(o + __p.bb_pos) : (double)0.0; } }
+  public float Intensity { get { int o = __p.__offset(6); return o != 0 ? __p.bb.GetFloat(o + __p.bb_pos) : (float)0.0f; } }
+  public int Charge { get { int o = __p.__offset(8); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public int ParentIndex { get { int o = __p.__offset(10); return o != 0 ? __p.bb.GetInt(o + __p.bb_pos) : (int)0; } }
+  public librawfilereader.IsolationWindowT? IsolationWindow { get { int o = __p.__offset(12); return o != 0 ? (librawfilereader.IsolationWindowT?)(new librawfilereader.IsolationWindowT()).__assign(o + __p.bb_pos, __p.bb) : null; } }
+  public librawfilereader.ActivationT? Activation { get { int o = __p.__offset(14); return o != 0 ? (librawfilereader.ActivationT?)(new librawfilereader.ActivationT()).__assign(o + __p.bb_pos, __p.bb) : null; } }
+  public librawfilereader.ActivationT? Activation2 { get { int o = __p.__offset(16); return o != 0 ? (librawfilereader.ActivationT?)(new librawfilereader.ActivationT()).__assign(o + __p.bb_pos, __p.bb) : null; } }
 
-  public static Offset<librawfilereader.PrecursorT> CreatePrecursorT(FlatBufferBuilder builder, double Mz, float Intensity, int Charge, int ParentIndex, double isolation_window_Lower, double isolation_window_Target, double isolation_window_Upper, librawfilereader.DissociationMethod activation_DissociationMethod, double activation_CollisionEnergy, bool activation_Supplemental, librawfilereader.DissociationMethod activation2_DissociationMethod, double activation2_CollisionEnergy, bool activation2_Supplemental) {
-    builder.Prep(8, 96);
-    builder.Prep(8, 24);
-    builder.Pad(7);
-    builder.PutBool(activation2_Supplemental);
-    builder.PutDouble(activation2_CollisionEnergy);
-    builder.Pad(7);
-    builder.PutByte((byte)activation2_DissociationMethod);
-    builder.Prep(8, 24);
-    builder.Pad(7);
-    builder.PutBool(activation_Supplemental);
-    builder.PutDouble(activation_CollisionEnergy);
-    builder.Pad(7);
-    builder.PutByte((byte)activation_DissociationMethod);
-    builder.Prep(8, 24);
-    builder.PutDouble(isolation_window_Upper);
-    builder.PutDouble(isolation_window_Target);
-    builder.PutDouble(isolation_window_Lower);
-    builder.Pad(4);
-    builder.PutInt(ParentIndex);
-    builder.PutInt(Charge);
-    builder.PutFloat(Intensity);
-    builder.PutDouble(Mz);
-    return new Offset<librawfilereader.PrecursorT>(builder.Offset);
+  public static void StartPrecursorT(FlatBufferBuilder builder) { builder.StartTable(7); }
+  public static void AddMz(FlatBufferBuilder builder, double mz) { builder.AddDouble(0, mz, 0.0); }
+  public static void AddIntensity(FlatBufferBuilder builder, float intensity) { builder.AddFloat(1, intensity, 0.0f); }
+  public static void AddCharge(FlatBufferBuilder builder, int charge) { builder.AddInt(2, charge, 0); }
+  public static void AddParentIndex(FlatBufferBuilder builder, int parentIndex) { builder.AddInt(3, parentIndex, 0); }
+  public static void AddIsolationWindow(FlatBufferBuilder builder, Offset<librawfilereader.IsolationWindowT> isolationWindowOffset) { builder.AddStruct(4, isolationWindowOffset.Value, 0); }
+  public static void AddActivation(FlatBufferBuilder builder, Offset<librawfilereader.ActivationT> activationOffset) { builder.AddStruct(5, activationOffset.Value, 0); }
+  public static void AddActivation2(FlatBufferBuilder builder, Offset<librawfilereader.ActivationT> activation2Offset) { builder.AddStruct(6, activation2Offset.Value, 0); }
+  public static Offset<librawfilereader.PrecursorT> EndPrecursorT(FlatBufferBuilder builder) {
+    int o = builder.EndTable();
+    return new Offset<librawfilereader.PrecursorT>(o);
   }
 }
 
+
+static public class PrecursorTVerify
+{
+  static public bool Verify(Google.FlatBuffers.Verifier verifier, uint tablePos)
+  {
+    return verifier.VerifyTableStart(tablePos)
+      && verifier.VerifyField(tablePos, 4 /*Mz*/, 8 /*double*/, 8, false)
+      && verifier.VerifyField(tablePos, 6 /*Intensity*/, 4 /*float*/, 4, false)
+      && verifier.VerifyField(tablePos, 8 /*Charge*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 10 /*ParentIndex*/, 4 /*int*/, 4, false)
+      && verifier.VerifyField(tablePos, 12 /*IsolationWindow*/, 24 /*librawfilereader.IsolationWindowT*/, 8, false)
+      && verifier.VerifyField(tablePos, 14 /*Activation*/, 24 /*librawfilereader.ActivationT*/, 8, false)
+      && verifier.VerifyField(tablePos, 16 /*Activation2*/, 24 /*librawfilereader.ActivationT*/, 8, false)
+      && verifier.VerifyTableEnd(tablePos);
+  }
+}
 
 }

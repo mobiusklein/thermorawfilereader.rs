@@ -211,8 +211,6 @@ namespace librawfilereader
         {
             Path = path;
             Manager = RawFileReaderAdapter.RandomAccessThreadedFileFactory(Path, RandomAccessFileManager.Instance);
-            // Manager = RawFileReaderAdapter.ThreadedFileFactory(Path);
-            // Handle = RawFileReaderAdapter.FileFactory(Path);
             Status = RawFileReaderError.Ok;
             InstrumentConfigsByComponents = new();
             PreviousMSLevels = new();
@@ -225,7 +223,6 @@ namespace librawfilereader
         {
             var accessor = Manager.CreateThreadAccessor();
             return accessor;
-            // return Handle;
         }
 
         IRawDataPlus GetHandle()
@@ -234,7 +231,6 @@ namespace librawfilereader
             accessor.SelectInstrument(Device.MS, 1);
             accessor.IncludeReferenceAndExceptionData = true;
             return accessor;
-            // return Handle;
         }
 
         public string FileErrorMessage() {
@@ -563,7 +559,7 @@ namespace librawfilereader
             return false;
         }
 
-        (PrecursorProperties?, AcquisitionProperties) ExtractPrecursorAndTrailerMetadata(
+        (List<PrecursorProperties>, AcquisitionProperties) ExtractPrecursorAndTrailerMetadata(
                 int scanNumber, short msLevel, IScanFilter filter, IRawDataPlus accessor, ScanStatistics stats)
         {
             var trailers = accessor.GetTrailerExtraInformation(scanNumber);
@@ -614,33 +610,49 @@ namespace librawfilereader
             }
             if (msLevel > 1)
             {
-                double isolationOffset = filter.GetIsolationWidthOffset(msLevel - 2);
-                if (monoisotopicMZ == 0.0)
+                var msLevelProbe = msLevel;
+                List<PrecursorProperties> precursorProps = [];
+                while (msLevelProbe > 1)
                 {
-                    monoisotopicMZ = filter.GetMass(msLevel - 2);
+                    double isolationOffset = filter.GetIsolationWidthOffset(msLevelProbe - 2);
+                    if (monoisotopicMZ == 0.0)
+                    {
+                        monoisotopicMZ = filter.GetMass(msLevelProbe - 2);
+                    }
+
+                    if (masterScanNumber == -1)
+                    {
+                        masterScanNumber = FindPreviousPrecursor(scanNumber, msLevelProbe, accessor);
+                        if (masterScanNumber > 0) masterScanNumber--;
+                    }
+
+                    List<ActivationProperties> activation = ExtractActivation(scanNumber, msLevelProbe, filter);
+                    IsolationWindow window = new IsolationWindow(isolationWidth, filter.GetMass(msLevelProbe - 2), isolationOffset);
+                    PrecursorProperties props = new PrecursorProperties
+                    {
+                        PrecursorCharge = precursorCharge,
+                        MasterScanNumber = masterScanNumber,
+                        MonoisotopicMZ = monoisotopicMZ,
+                        IsolationWindow = window,
+                        Activation = activation
+                    };
+                    precursorProps.Add(props);
+                    msLevelProbe--;
+                    if (masterScanNumber != -1)
+                    {
+                        GetIntTrailerExtraFor(accessor, masterScanNumber + 1, MasterScanKey, out masterScanNumber, -1);
+                        if (masterScanNumber > 0)
+                        {
+                            masterScanNumber -= 1;
+                        }
+                    }
                 }
 
-                if (masterScanNumber == -1)
-                {
-                    masterScanNumber = FindPreviousPrecursor(scanNumber, msLevel, accessor);
-                    if (masterScanNumber > 0) masterScanNumber--;
-                }
-
-                List<ActivationProperties> activation = ExtractActivation(scanNumber, msLevel, filter);
-                IsolationWindow window = new IsolationWindow(isolationWidth, filter.GetMass(msLevel - 2), isolationOffset);
-                PrecursorProperties props = new PrecursorProperties
-                {
-                    PrecursorCharge = precursorCharge,
-                    MasterScanNumber = masterScanNumber,
-                    MonoisotopicMZ = monoisotopicMZ,
-                    IsolationWindow = window,
-                    Activation = activation
-                };
-                return (props, acquisitionProperties);
+                return (precursorProps, acquisitionProperties);
             }
             else
             {
-                return (null, acquisitionProperties);
+                return ([], acquisitionProperties);
             }
         }
 
@@ -1087,23 +1099,23 @@ namespace librawfilereader
                 eng2 = precursorProps.Activation[1].Energy;
                 suppl2 = precursorProps.Activation[1].IsSupplemental;
             }
-            var precursor = PrecursorT.CreatePrecursorT(
-                    builder,
-                    precursorProps.MonoisotopicMZ,
-                    (float)0.0,
-                    precursorProps.PrecursorCharge,
-                    precursorProps.MasterScanNumber,
-                    precursorProps.IsolationWindow.LowerMZ,
-                    precursorProps.IsolationWindow.TargetMZ,
-                    precursorProps.IsolationWindow.UpperMZ,
-                    dis1,
-                    eng1,
-                    suppl1,
-                    dis2,
-                    eng2,
-                    suppl2
-                );
-            return precursor;
+            PrecursorT.StartPrecursorT(builder);
+            PrecursorT.AddMz(builder, precursorProps.MonoisotopicMZ);
+            PrecursorT.AddIntensity(builder, 0.0f);
+            PrecursorT.AddCharge(builder, precursorProps.PrecursorCharge);
+            PrecursorT.AddParentIndex(builder, precursorProps.MasterScanNumber);
+            var isoOffset = IsolationWindowT.CreateIsolationWindowT(
+                builder,
+                precursorProps.IsolationWindow.LowerMZ,
+                precursorProps.IsolationWindow.TargetMZ,
+                precursorProps.IsolationWindow.UpperMZ
+            );
+            PrecursorT.AddIsolationWindow(builder, isoOffset);
+            var act1 = ActivationT.CreateActivationT(builder, dis1, eng1, suppl1);
+            PrecursorT.AddActivation(builder, act1);
+            var act2 = ActivationT.CreateActivationT(builder, dis2, eng2, suppl2);
+            PrecursorT.AddActivation2(builder, act2);
+            return PrecursorT.EndPrecursorT(builder);
         }
 
         public ByteBuffer GetFileMetadata() {
@@ -1299,7 +1311,10 @@ namespace librawfilereader
 
             var (precursorPropsOf, acquisitionProperties) = ExtractPrecursorAndTrailerMetadata(scanNumber, level, filter, accessor, stats);
 
+
             var acquisitionOffset = StoreAcquisition(builder, acquisitionProperties, filter);
+            var precursorOffsets = precursorPropsOf.Select(p => StorePrecursor(builder, p)).ToArray();
+            var precursorEnd = builder.CreateVectorOfTables(precursorOffsets);
 
             SpectrumDescription.StartSpectrumDescription(builder);
             if (includeSignal)
@@ -1317,8 +1332,7 @@ namespace librawfilereader
             SpectrumDescription.AddScanMode(builder, modeT);
             if (level > 1)
             {
-                var precursor = StorePrecursor(builder, (PrecursorProperties)precursorPropsOf);
-                SpectrumDescription.AddPrecursor(builder, precursor);
+                SpectrumDescription.AddPrecursors(builder, precursorEnd);
             }
             var description = SpectrumDescription.EndSpectrumDescription(builder);
             builder.Finish(description.Value);
