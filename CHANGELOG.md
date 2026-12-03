@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.8.4] - 2026-12-03
+
+### Fixed
+
+- Properly extract isolation windows and precursor masses from multiple activations or MS3+
+
 ## [0.8.3] - 2026-12-02
 
 ### Added
@@ -217,7 +223,8 @@ and this project adheres to [Semantic Versioning].
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 
 <!-- Versions -->
-[unreleased]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.3...HEAD
+[unreleased]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.4...HEAD
+[0.8.4]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.4...v0.8.4
 [0.8.3]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.3...v0.8.3
 [0.8.2]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.2...v0.8.2
 [0.8.1]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.1...v0.8.1
