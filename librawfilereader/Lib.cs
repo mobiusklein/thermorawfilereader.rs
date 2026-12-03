@@ -388,13 +388,19 @@ namespace librawfilereader
             return tmp;
         }
 
-        List<ActivationProperties> ConvertActivations(List<IReaction> reactions, bool isSupplemental = false)
+        List<ActivationProperties> ConvertActivations(List<IReaction> reactions)
         {
             List<ActivationProperties> activations = reactions.Select(HandleReaction).ToList();
-            if (isSupplemental && activations.Count > 1)
+            if (activations.Count == 2)
             {
                 if (activations[0].IsCollisionalDissociation && activations[1].IsElectronDissociation)
                     activations.Reverse();
+                if (activations[0].IsElectronDissociation && activations[1].IsCollisionalDissociation)
+                {
+                    var x = activations[1];
+                    x.IsSupplemental = true;
+                    activations[1] = x;
+                }
             }
             return activations;
         }
