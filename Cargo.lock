@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "dotnetrawfilereader-sys"
-version = "0.8.6"
+version = "0.8.7"
 dependencies = [
  "include_dir",
  "netcorehost",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "thermorawfilereader"
-version = "0.8.6"
+version = "0.8.7"
 dependencies = [
  "bytemuck",
  "dotnetrawfilereader-sys",
