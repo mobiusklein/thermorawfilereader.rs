@@ -14,6 +14,7 @@ using System.Runtime.CompilerServices;
 using System.Linq;
 using System.Text;
 using System.Buffers.Binary;
+using System.ComponentModel;
 
 namespace librawfilereader
 {
@@ -351,46 +352,49 @@ namespace librawfilereader
             return act;
         }
 
-        List<ActivationProperties> ExtractActivation(int scanNumber, short msLevel, IScanFilter filter)
+        List<(short, List<IReaction>, double?)> ProcessReactions(short msLevel, IScanFilter filter)
         {
-            var lastIndex = msLevel - 2;
-            while(true)
+            var n = filter.MassCount;
+            short block = 0;
+            List<IReaction> chunk = [];
+            List<(short, List<IReaction>, double?)> result = [];
+            for(var i = n - 1; i >= 0; i--)
             {
-                try
+                var reaction = filter.GetReaction(i);
+                chunk.Add(reaction);
+                if (!reaction.MultipleActivation)
                 {
-                    filter.GetReaction(lastIndex + 1);
-                    lastIndex++;
-                }
-                catch (IndexOutOfRangeException)
-                {
-                    break;
+                    result.Add((block, chunk, chunk.Select<IReaction, double?>(r => r.IsolationWidth).FirstOrDefault(v => v > 0)));
+                    chunk = [];
+                    block += 1;
                 }
             }
-            var lastReaction = filter.GetReaction(lastIndex);
-            List<ActivationProperties> activations = [HandleReaction(lastReaction)];
-            if (filter.SupplementalActivation == TriState.On && lastIndex > 0)
+            if (chunk.Count > 0) result.Add((block, chunk, chunk.Select<IReaction, double?>(r => r.IsolationWidth).FirstOrDefault(v => v > 0)));
+            double? lastWidth = null;
+            List<(short, List<IReaction>, double?)> tmp = new(result.Count);
+            for(var i = result.Count - 1; i >= 0; i--)
             {
-                bool reverse = false;
-                bool isSupplemental = false;
-                activations.Add(HandleReaction(filter.GetReaction(lastIndex - 1)));
-                if (activations[0].IsCollisionalDissociation && activations[1].IsElectronDissociation)
+                var triple = result[i];
+                if (triple.Item3 != null)
                 {
-                    reverse = true;
-                    isSupplemental = true;
+                    lastWidth = triple.Item3;
+                    tmp.Add(triple);
                 }
-                else if (activations[0].IsElectronDissociation && activations[1].IsCollisionalDissociation)
+                else
                 {
-                    isSupplemental = true;
+                    tmp.Add((triple.Item1, triple.Item2, lastWidth));
                 }
-                if (reverse) activations.Reverse();
-                var i = activations.Count - 1;
+            }
+            return tmp;
+        }
 
-                if (isSupplemental)
-                {
-                    var last = activations[i];
-                    last.IsSupplemental = true;
-                    activations[i] = last;
-                }
+        List<ActivationProperties> ConvertActivations(List<IReaction> reactions, bool isSupplemental = false)
+        {
+            List<ActivationProperties> activations = reactions.Select(HandleReaction).ToList();
+            if (isSupplemental && activations.Count > 1)
+            {
+                if (activations[0].IsCollisionalDissociation && activations[1].IsElectronDissociation)
+                    activations.Reverse();
             }
             return activations;
         }
@@ -585,7 +589,6 @@ namespace librawfilereader
                 };
                 GetDoubleTrailerExtraFor(accessor, scanNumber, MonoisotopicMZKey, out monoisotopicMZ);
                 GetShortTrailerExtraFor(accessor, scanNumber, ChargeStateKey, out precursorCharge);
-                GetDoubleTrailerExtraFor(accessor, scanNumber, IsolationLevelKeys[msLevel - 2], out isolationWidth);
             }
 
             if (!GetDoubleTrailerExtraFor(accessor, scanNumber, OrbitrapResolutionKey, out resolution)) {
@@ -610,11 +613,13 @@ namespace librawfilereader
             }
             if (msLevel > 1)
             {
+                var reactions = ProcessReactions(msLevel, filter);
+                var reactionStack = new Stack<(short, List<IReaction>, double?)>(reactions);
                 var msLevelProbe = msLevel;
+                List<ActivationProperties> activation;
                 List<PrecursorProperties> precursorProps = [];
                 while (msLevelProbe > 1)
                 {
-                    double isolationOffset = filter.GetIsolationWidthOffset(msLevelProbe - 2);
                     if (monoisotopicMZ == 0.0)
                     {
                         monoisotopicMZ = filter.GetMass(msLevelProbe - 2);
@@ -625,9 +630,16 @@ namespace librawfilereader
                         masterScanNumber = FindPreviousPrecursor(scanNumber, msLevelProbe, accessor);
                         if (masterScanNumber > 0) masterScanNumber--;
                     }
+                    GetDoubleTrailerExtraFor(accessor, scanNumber, IsolationLevelKeys[msLevelProbe - 2], out isolationWidth);
 
-                    List<ActivationProperties> activation = ExtractActivation(scanNumber, msLevelProbe, filter);
-                    IsolationWindow window = new IsolationWindow(isolationWidth, filter.GetMass(msLevelProbe - 2), isolationOffset);
+                    var (_, reactionsOf, isolationWidthOf) = reactionStack.Pop();
+                    activation = ConvertActivations(reactionsOf);
+                    IReaction r = reactionsOf.FirstOrDefault(r => r.IsolationWidth > 0);
+                    IsolationWindow window = new IsolationWindow(
+                        isolationWidthOf ?? isolationWidth,
+                        r != null ? r.PrecursorMass : filter.GetMass(msLevelProbe - 2),
+                        r?.IsolationWidthOffset ?? 0
+                    );
                     PrecursorProperties props = new PrecursorProperties
                     {
                         PrecursorCharge = precursorCharge,
@@ -638,13 +650,11 @@ namespace librawfilereader
                     };
                     precursorProps.Add(props);
                     msLevelProbe--;
+                    monoisotopicMZ = 0.0;
                     if (masterScanNumber != -1)
                     {
                         GetIntTrailerExtraFor(accessor, masterScanNumber + 1, MasterScanKey, out masterScanNumber, -1);
-                        if (masterScanNumber > 0)
-                        {
-                            masterScanNumber -= 1;
-                        }
+                        if (masterScanNumber > 0) masterScanNumber -= 1;
                     }
                 }
 
