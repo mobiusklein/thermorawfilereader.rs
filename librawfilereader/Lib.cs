@@ -613,10 +613,6 @@ namespace librawfilereader
                 }
             }
 
-            if (msLevel > 1 && isolationWidth == 0.0)
-            {
-                isolationWidth = Math.Max(filter.GetIsolationWidth(msLevel - 2), 0.0);
-            }
             if (msLevel > 1)
             {
                 var reactions = ProcessReactions(msLevel, filter);
@@ -642,7 +638,7 @@ namespace librawfilereader
                     activation = ConvertActivations(reactionsOf);
                     IReaction r = reactionsOf.FirstOrDefault(r => r.IsolationWidth > 0);
                     IsolationWindow window = new IsolationWindow(
-                        isolationWidthOf ?? isolationWidth,
+                        double.Max(isolationWidthOf ?? 0, isolationWidth),
                         r != null ? r.PrecursorMass : filter.GetMass(msLevelProbe - 2),
                         r?.IsolationWidthOffset ?? 0
                     );
