@@ -1776,6 +1776,20 @@ mod test {
     }
 
     #[test]
+    fn test_isolation_width() -> io::Result<()> {
+        let handle = RawFileReader::open("../tests/data/small.RAW")?;
+        let spec = handle.get(2).unwrap();
+        let prec= spec.precursor().unwrap();
+        let iw = prec.isolation_window().unwrap();
+        let width = iw.upper() - iw.lower();
+        let e = width - 2.0;
+        assert!(e.abs() < 1e-3, "width {e} > 1e-3");
+        let e = iw.target() - prec.mz();
+        assert!(e.abs() < 1e-3, "target {e} > 1e-3");
+        Ok(())
+    }
+
+    #[test]
     fn test_fail_gracefully_opening_non_raw_file() {
         assert!(RawFileReader::open("../test/data/small.mgf").is_err())
     }
