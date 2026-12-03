@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.8.5] - 2026-12-03
+
+### Fixed
+
+- Restore supplemental activation flag
+
 ## [0.8.4] - 2026-12-03
 
 ### Fixed
@@ -223,7 +229,8 @@ and this project adheres to [Semantic Versioning].
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 
 <!-- Versions -->
-[unreleased]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.4...HEAD
+[unreleased]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.5...HEAD
+[0.8.5]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.5...v0.8.5
 [0.8.4]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.4...v0.8.4
 [0.8.3]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.3...v0.8.3
 [0.8.2]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.2...v0.8.2
