@@ -1204,7 +1204,11 @@ impl RawFileReader {
     /// to acquire the RAW file.
     pub fn instrument_model(&self) -> InstrumentModel {
         self.validate_impl();
-        let instrument_fn = export!(self.context, "InstrumentModel", fn(*mut c_void) -> RawVec<u8>);
+        let instrument_fn = export!(
+            self.context,
+            "InstrumentModel",
+            fn(*mut c_void) -> RawVec<u8>
+        );
         let buf = instrument_fn(self.raw_file_reader);
         root::<InstrumentModelT>(&buf).unwrap();
         InstrumentModel::new(buf)
@@ -1213,7 +1217,11 @@ impl RawFileReader {
     /// Retrieve descriptive metadata about the file and summary measures
     pub fn file_description(&self) -> FileDescription {
         self.validate_impl();
-        let descr_fn = export!(self.context, "FileDescription", fn(*mut c_void) -> RawVec<u8>);
+        let descr_fn = export!(
+            self.context,
+            "FileDescription",
+            fn(*mut c_void) -> RawVec<u8>
+        );
         let buf = descr_fn(self.raw_file_reader);
         root::<FileDescriptionT>(&buf).unwrap();
         FileDescription::new(buf)
@@ -1225,7 +1233,11 @@ impl RawFileReader {
     /// empty string. Instead, this returns `None`.
     pub fn instrument_method(&self, index: u8) -> Option<InstrumentMethod> {
         self.validate_impl();
-        let descr_fn = export!(self.context, "InstrumentMethod", fn(*mut c_void, i32) -> RawVec<u8>);
+        let descr_fn = export!(
+            self.context,
+            "InstrumentMethod",
+            fn(*mut c_void, i32) -> RawVec<u8>
+        );
         let buf = descr_fn(self.raw_file_reader, index as i32);
         root::<InstrumentMethodT>(&buf).unwrap();
         let method = InstrumentMethod::new(buf);
@@ -1239,7 +1251,11 @@ impl RawFileReader {
     /// Get the number of instrument methods that are present in the file
     pub fn instrument_method_count(&self) -> usize {
         self.validate_impl();
-        let descr_fn = export!(self.context, "InstrumentMethodCount", fn(*mut c_void) -> u32);
+        let descr_fn = export!(
+            self.context,
+            "InstrumentMethodCount",
+            fn(*mut c_void) -> u32
+        );
         let n = descr_fn(self.raw_file_reader);
         n as usize
     }
@@ -1326,7 +1342,11 @@ impl RawFileReader {
         }
         self.validate_impl();
 
-        let buffer_fn = export!(self.context, "AdvancedPacketDataFor", fn(*mut c_void, i32, i32) -> RawVec<u8>);
+        let buffer_fn = export!(
+            self.context,
+            "AdvancedPacketDataFor",
+            fn(*mut c_void, i32, i32) -> RawVec<u8>
+        );
 
         let buff = buffer_fn(self.raw_file_reader, (index as i32) + 1, include_sampled_noise as i32);
         Some(ExtendedSpectrumData::new(buff))
@@ -1361,7 +1381,11 @@ impl RawFileReader {
         }
         self.validate_impl();
 
-        let buffer_fn = export!(self.context, "GetRawTrailerValuesFor", fn(*mut c_void, i32) -> RawVec<u8>);
+        let buffer_fn = export!(
+            self.context,
+            "GetRawTrailerValuesFor",
+            fn(*mut c_void, i32) -> RawVec<u8>
+        );
 
         let buff = buffer_fn(self.raw_file_reader, (index as i32) + 1);
         Some(TrailerValues::new(buff))
@@ -1429,7 +1453,11 @@ impl RawFileReader {
     /// or may not be meaningful depending upon what went wrong.
     pub fn error_message(&self) -> Option<String> {
         self.validate_impl();
-        let status_fn = export!(self.context, "GetErrorMessageFor", fn(*mut c_void) -> RawVec<u8>);
+        let status_fn = export!(
+            self.context,
+            "GetErrorMessageFor",
+            fn(*mut c_void) -> RawVec<u8>
+        );
         let result = status_fn(self.raw_file_reader);
         if result.len() == 0 || result.len() == 1 && result[0] == 0 {
             return None;
@@ -1792,6 +1820,12 @@ fn missing_export_reports_its_name() {
     let context = try_get_runtime().unwrap();
     for _ in 0..2 {
         let missing = try_export!(context, "MissingTestExport", fn());
-        assert!(missing.err().unwrap().to_string().contains("MissingTestExport"));
+        assert!(
+            missing
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("MissingTestExport")
+        );
     }
 }
