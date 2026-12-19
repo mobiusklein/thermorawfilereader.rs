@@ -55,8 +55,8 @@ pub enum BundleStore {
 /// .NET runtime for.
 ///
 /// Uses the `DOTNET_RAWFILEREADER_BUNDLE_PATH` environment variable when a default
-/// is required, otherwise creates a temporary directory whose lifespan is linked to this
-/// object.
+/// is required, otherwise a per-user cache directory, falling back to a temporary
+/// directory whose lifespan is linked to this object.
 #[derive()]
 pub struct DotNetLibraryBundle {
     /// Where to write the DLLs
@@ -90,7 +90,7 @@ impl Default for DotNetLibraryBundle {
 
 impl DotNetLibraryBundle {
     /// Create a new bundle directory. If a path string is provided, that path
-    /// will be used. Otherwise a temporary directory will be created.
+    /// will be used. Otherwise the per-user cache, or a temporary directory if that fails.
     pub fn new(dir: Option<&str>) -> io::Result<Self> {
         let dir = if let Some(path) = dir {
             let pathbuf = PathBuf::from(path);
@@ -106,6 +106,9 @@ impl DotNetLibraryBundle {
                 }
                 Ok(BundleStore::Path(pathbuf))
             }).unwrap_or_else(|_| {
+                if let Some(path) = cache_dir().filter(|path| install_cached(path).is_ok()) {
+                    return Ok(BundleStore::Path(path));
+                }
                 Ok(BundleStore::TempDir(TempDirBuilder::new().prefix(TMP_NAME).tempdir()?))
             })?
         };
@@ -208,6 +211,46 @@ impl DotNetLibraryBundle {
     }
 }
 
+/// A per-user cache directory named after the crate version and the bundle's
+/// checksum, so a directory's contents never change once installed.
+fn cache_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let base = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let base = env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Caches"));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let base = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
+    // FNV-1a: stable across Rust releases, unlike DefaultHasher.
+    let checksum = DOTNET_LIB_DIR.get_file("checksum").unwrap().contents();
+    let hash = checksum
+        .iter()
+        .fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+    let name = format!("{}-{hash:016x}", env!("CARGO_PKG_VERSION"));
+    Some(base?.join("dotnetrawfilereader").join(name))
+}
+
+/// Extract the bundle into `path` unless a complete copy is already there. The
+/// files are written to a staging directory and renamed into place, so other
+/// processes never see a partial bundle.
+fn install_cached(path: &Path) -> io::Result<()> {
+    let expected = DOTNET_LIB_DIR.get_file("checksum").unwrap().contents();
+    let complete = || fs::read(path.join("checksum")).is_ok_and(|found| found == expected);
+    if complete() {
+        return Ok(());
+    }
+    let parent = path.parent().unwrap();
+    fs::create_dir_all(parent)?;
+    let stage = TempDirBuilder::new().prefix(".install-").tempdir_in(parent)?;
+    DOTNET_LIB_DIR.extract(stage.path())?;
+    match fs::rename(stage.path(), path) {
+        // Another process may have installed the same bundle first.
+        Err(_) if complete() => Ok(()),
+        result => result,
+    }
+}
+
 static BUNDLE: OnceLock<DotNetLibraryBundle> = OnceLock::new();
 
 /// Set the default runtime directory to `path` that will be accessed by [`get_runtime`]
@@ -242,6 +285,33 @@ pub fn try_get_runtime() -> Result<Arc<AssemblyDelegateLoader>, DotNetRuntimeCre
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn default_bundle_directory_is_stable() -> io::Result<()> {
+        // A fresh temporary directory per bundle is what accumulated in %TEMP%.
+        let first = DotNetLibraryBundle::new(None)?;
+        let second = DotNetLibraryBundle::new(None)?;
+        assert_eq!(first.path(), second.path());
+        Ok(())
+    }
+
+    #[test]
+    fn cached_bundle_is_reused() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("bundle");
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| install_cached(&path).unwrap());
+            }
+        });
+        let dll = path.join("librawfilereader.dll");
+        let installed = fs::metadata(&dll)?.modified()?;
+        install_cached(&path)?;
+        assert_eq!(fs::metadata(&dll)?.modified()?, installed);
+        // Only the installed bundle is left behind, no staging directories.
+        assert_eq!(fs::read_dir(root.path())?.count(), 1);
+        Ok(())
+    }
 
     #[test]
     fn test_bundle_writing() -> io::Result<()> {
