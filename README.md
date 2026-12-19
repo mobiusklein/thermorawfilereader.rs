@@ -1,6 +1,6 @@
 # thermorawfilereader
 
-Read Thermo RAW files from Rust via in-process .NET runtime hosting and Thermo Fisher's `RawFileReader` .NET library. You must still install the .NET 8 runtime for this library to function. It should be compatible with .NET 7 but small changes may have to be made to the project files to function.
+Read Thermo RAW files from Rust via in-process .NET runtime hosting and Thermo Fisher's `RawFileReader` .NET library. Install the .NET 8 runtime or a newer compatible major version. The bundled configuration prefers .NET 8 and rolls forward to the nearest available newer major when necessary. Building the managed library still targets net8.0.
 
 ## Which crate is which?
 
