@@ -99,6 +99,7 @@ impl From<u32> for RawFileReaderError {
             0 => Self::Ok,
             1 => Self::FileNotFound,
             2 => Self::InvalidFormat,
+            3 => Self::HandleNotFound,
             _ => Self::Error,
         }
     }
@@ -1095,6 +1096,9 @@ impl RawFileReader {
         let path: PathBuf = path.into();
         let path = path.to_string_lossy().to_string();
         let raw_file_reader = open_fn(path.as_ptr(), path.len() as i32);
+        if raw_file_reader.is_null() {
+            return Err(io::Error::other("Managed reader initialization failed"));
+        }
 
         let buffer_fn = context
             .get_function_with_unmanaged_callers_only::<fn(*mut c_void, i32, i32, i32) -> RawVec<u8>>(
@@ -1199,6 +1203,7 @@ impl RawFileReader {
             )
             .unwrap();
         let buf = instrument_fn(self.raw_file_reader);
+        assert!(!buf.is_empty(), "Reader closed during metadata read");
         root::<InstrumentModelT>(&buf).unwrap();
         InstrumentModel::new(buf)
     }
@@ -1214,6 +1219,7 @@ impl RawFileReader {
             )
             .unwrap();
         let buf = descr_fn(self.raw_file_reader);
+        assert!(!buf.is_empty(), "Reader closed during metadata read");
         root::<FileDescriptionT>(&buf).unwrap();
         FileDescription::new(buf)
     }
@@ -1232,6 +1238,9 @@ impl RawFileReader {
             )
             .unwrap();
         let buf = descr_fn(self.raw_file_reader, index as i32);
+        if buf.is_empty() {
+            return None;
+        }
         root::<InstrumentMethodT>(&buf).unwrap();
         let method = InstrumentMethod::new(buf);
         if method.text().is_none() || method.text().is_some_and(|s| s.is_empty()) {
@@ -1266,6 +1275,7 @@ impl RawFileReader {
             )
             .unwrap();
         let buf = descr_fn(self.raw_file_reader);
+        assert!(!buf.is_empty(), "Reader closed during metadata read");
         ChromatogramDescription::new(buf)
     }
 
@@ -1280,6 +1290,7 @@ impl RawFileReader {
             )
             .unwrap();
         let buf = descr_fn(self.raw_file_reader);
+        assert!(!buf.is_empty(), "Reader closed during metadata read");
         ChromatogramDescription::new(buf)
     }
 
@@ -1349,7 +1360,7 @@ impl RawFileReader {
             self.include_signal as i32,
             self.centroid_spectra as i32,
         );
-        Some(RawSpectrum::new(buffer))
+        (!buffer.is_empty()).then(|| RawSpectrum::new(buffer))
     }
 
     /// Retrieve extra signal information like the baseline, charge and noise
@@ -1372,7 +1383,7 @@ impl RawFileReader {
             .unwrap();
 
         let buff = buffer_fn(self.raw_file_reader, (index as i32) + 1, include_sampled_noise as i32);
-        Some(ExtendedSpectrumData::new(buff))
+        (!buff.is_empty()).then(|| ExtendedSpectrumData::new(buff))
     }
 
     /// Read spectrum signal data separately and explicitly without reading all related metadata
@@ -1388,6 +1399,9 @@ impl RawFileReader {
             pdcstr!("GetSpectrumDataIndirect")
         ).unwrap();
         let n = buffer_fn(self.raw_file_reader, (index as i32) + 1, centroid_spectra as i32, &mut mz_bytes, &mut intensity_bytes);
+        if n == u32::MAX {
+            return None;
+        }
         Some(OwnedSpectrumData::new(mz_bytes, intensity_bytes, n as usize))
     }
 
@@ -1412,7 +1426,7 @@ impl RawFileReader {
             .unwrap();
 
         let buff = buffer_fn(self.raw_file_reader, (index as i32) + 1);
-        Some(TrailerValues::new(buff))
+        (!buff.is_empty()).then(|| TrailerValues::new(buff))
     }
 
     pub fn get_status_logs(&self) -> Option<StatusLogCollection> {
@@ -1427,7 +1441,7 @@ impl RawFileReader {
             .unwrap();
 
         let buff = descr_fn(self.raw_file_reader);
-        Some(StatusLogCollection::new(buff))
+        (!buff.is_empty()).then(|| StatusLogCollection::new(buff))
     }
 
     /// A utility for debugging, get a spectrum and access some of its fields, printing them

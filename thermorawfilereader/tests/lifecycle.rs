@@ -38,8 +38,20 @@ fn release_handles() {
             pdcstr!("CloseAll"),
         )
         .unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..32 {
+                if let Some(scan) = survivor.get(0) {
+                    assert!(scan.check());
+                }
+            }
+        });
+        close_all();
+    });
     close_all();
-    close_all();
+    assert!(survivor.get(0).is_none());
+    assert!(survivor.get_spectrum_data(0, false).is_none());
+    assert!(survivor.get_raw_trailers_for(0).is_none());
     release(&b);
     drop(survivor);
     fs::remove_dir(scratch).unwrap();

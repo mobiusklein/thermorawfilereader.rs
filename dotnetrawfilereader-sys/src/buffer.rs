@@ -27,7 +27,7 @@ impl<T> RawVec<T> {
     /// state. This method is called on `drop`, but it is safe to call repeatedly.
     pub fn free(&mut self) {
         if !self.data.is_null() {
-            let owned = unsafe { Box::from_raw(self.data) };
+            let owned = unsafe { Vec::from_raw_parts(self.data, self.len, self.capacity) };
             drop(owned);
             self.capacity = 0;
             self.len = 0;
@@ -40,6 +40,9 @@ impl<T> RawVec<T> {
     }
 
     pub fn into_vec(mut self) -> Vec<T> {
+        if self.data.is_null() {
+            return Vec::new();
+        }
         let data = self.data;
         let len = self.len;
         let capacity = self.capacity;
@@ -76,10 +79,10 @@ impl<T> Deref for RawVec<T> {
     type Target = [T];
 
     fn deref(&self) -> &Self::Target {
-        if self.data == ptr::null_mut() || self.len == 0 {
+        if self.is_empty() {
             return &[]
         }
-        unsafe { slice::from_raw_parts_mut(self.data, self.len) }
+        unsafe { slice::from_raw_parts(self.data, self.len) }
     }
 }
 
@@ -95,7 +98,7 @@ impl<T> Drop for RawVec<T> {
 pub(crate) extern "system" fn rust_allocate_memory(size: usize, vec: *mut RawVec<u8>) {
     let buf = vec![0; size];
     unsafe {
-        *vec = RawVec::from_vec(buf)
+        vec.write(RawVec::from_vec(buf));
     };
 }
 
@@ -110,4 +113,14 @@ pub fn configure_allocator(delegate_loader: &AssemblyDelegateLoader) {
         )
         .unwrap();
     set_rust_allocate_memory(rust_allocate_memory);
+}
+
+#[test]
+fn free_empty_and_partial_buffers() {
+    let mut empty = RawVec::from_vec(Vec::<u8>::new());
+    empty.free();
+    assert!(empty.into_vec().is_empty());
+    let item = std::sync::Arc::new(());
+    drop(RawVec::from_vec(vec![item.clone(); 3]));
+    assert_eq!(std::sync::Arc::strong_count(&item), 1);
 }

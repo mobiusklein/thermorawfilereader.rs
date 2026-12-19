@@ -273,11 +273,11 @@ namespace librawfilereader
 
         public void Dispose()
         {
-            try { Manager?.Dispose(); }
+            try { System.Threading.Interlocked.Exchange(ref Manager, null)?.Dispose(); }
             catch (Exception error)
             {
                 try { Console.Error.WriteLine(error); }
-                catch (IOException) { }
+                catch (Exception) { /* Diagnostics must not escape Close. */ }
             }
         }
 
@@ -1697,16 +1697,23 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_open")]
         public static unsafe IntPtr Open(IntPtr textPtr, int textLength)
         {
-            var text = Marshal.PtrToStringUTF8(textPtr, textLength);
-            var handle = new RawFileReader(text);
-            IntPtr handleToken;
-            lock (OpenHandles)
+            RawFileReader handle = null;
+            try
             {
-                handleToken = HandleCounter;
-                HandleCounter += 1;
-                OpenHandles.Add(handleToken, new ReaderLease(handle));
+                var text = Marshal.PtrToStringUTF8(textPtr, textLength);
+                handle = new RawFileReader(text);
+                lock (OpenHandles)
+                {
+                    var token = HandleCounter++;
+                    OpenHandles.Add(token, new ReaderLease(handle));
+                    return token;
+                }
             }
-            return handleToken;
+            catch (Exception)
+            {
+                handle?.Dispose();
+                return IntPtr.Zero;
+            }
         }
 
         // The registry owns one reference. Each in-flight export holds another
@@ -1913,7 +1920,7 @@ namespace librawfilereader
         public static unsafe uint GetSpectrumDataIndirect(IntPtr handleToken, int scanNumber, int centroidSpectra, RawVec* mzOut, RawVec* intensityOut)
         {
             using var lease = ReaderLease.Acquire(handleToken);
-            if (lease == null) return default;
+            if (lease == null) return uint.MaxValue;
             var reader = lease.Reader;
             return reader.SpectrumDataIndirection(scanNumber, centroidSpectra == 1, mzOut, intensityOut);
         }
