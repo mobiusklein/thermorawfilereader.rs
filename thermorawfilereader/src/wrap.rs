@@ -23,6 +23,32 @@ use crate::schema::{
     SpectrumDescription, SpectrumMode, StatusLogCollectionT, TrailerValuesT,
 };
 
+// try_get_runtime retains a single loader for the life of the process.
+// An export missing from that assembly cannot appear on a subsequent lookup.
+macro_rules! try_export {
+    ($loader:expr, $name:literal, fn($($arg:ty),*) $(-> $result:ty)?) => {{
+        type Export = ManagedFunction<extern "system" fn($($arg),*) $(-> $result)?>;
+        static FUNCTION: std::sync::OnceLock<Result<Export, String>> = std::sync::OnceLock::new();
+        FUNCTION
+            .get_or_init(|| {
+                $loader
+                    .get_function_with_unmanaged_callers_only::<fn($($arg),*) $(-> $result)?>(
+                        pdcstr!("librawfilereader.Exports, librawfilereader"),
+                        pdcstr!($name),
+                    )
+                    .map_err(|error| format!("Failed to resolve {}: {error}", $name))
+            })
+            .as_ref()
+            .map_err(|message| io::Error::other(message.clone()))
+    }};
+}
+
+macro_rules! export {
+    ($($args:tt)*) => {
+        try_export!($($args)*).expect("Required managed export unavailable")
+    };
+}
+
 macro_rules! view_proxy {
     ($meth:ident) => {
         pub fn $meth(&self) -> Option<&str> {
@@ -1046,8 +1072,10 @@ pub struct RawFileReader {
     size: usize,
     include_signal: bool,
     centroid_spectra: bool,
+    /// Resolve cleanup before opening so Drop never has to look up a delegate.
+    close_fn: &'static ManagedFunction<extern "system" fn(*mut c_void)>,
     /// A FFI function pointer to get spectra through.
-    vget: ManagedFunction<extern "system" fn(*mut c_void, i32, i32, i32) -> RawVec<u8>>,
+    vget: &'static ManagedFunction<extern "system" fn(*mut c_void, i32, i32, i32) -> RawVec<u8>>,
 }
 
 unsafe impl Send for RawFileReader {}
@@ -1089,10 +1117,13 @@ impl RawFileReader {
             }
             dotnetrawfilereader_sys::DotNetRuntimeCreationError::IOError(r) => r,
         })?;
-        let open_fn = context.get_function_with_unmanaged_callers_only::<fn(text_ptr: *const u8, text_length: i32) -> *mut c_void>(
-            pdcstr!("librawfilereader.Exports, librawfilereader"),
-            pdcstr!("Open")
-        ).unwrap();
+        let open_fn = try_export!(context, "Open", fn(*const u8, i32) -> *mut c_void)?;
+        let close_fn = try_export!(context, "Close", fn(*mut c_void))?;
+        let buffer_fn = try_export!(
+            context,
+            "SpectrumDescriptionForWithOptions",
+            fn(*mut c_void, i32, i32, i32) -> RawVec<u8>
+        )?;
         let path: PathBuf = path.into();
         let path = path.to_string_lossy().to_string();
         let raw_file_reader = open_fn(path.as_ptr(), path.len() as i32);
@@ -1100,19 +1131,13 @@ impl RawFileReader {
             return Err(io::Error::other("Managed reader initialization failed"));
         }
 
-        let buffer_fn = context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void, i32, i32, i32) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("SpectrumDescriptionForWithOptions"),
-            )
-            .unwrap();
-
         let mut handle = Self {
             raw_file_reader,
             context,
             include_signal: true,
             centroid_spectra: false,
             size: 0,
+            close_fn,
             vget: buffer_fn,
         };
 
@@ -1149,25 +1174,13 @@ impl RawFileReader {
     /// Get the scan number of the first spectrum
     pub fn first_spectrum(&self) -> i32 {
         self.validate_impl();
-        let index_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> i32>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("FirstSpectrum"),
-            )
-            .unwrap();
+        let index_fn = export!(self.context, "FirstSpectrum", fn(*mut c_void) -> i32);
         index_fn(self.raw_file_reader)
     }
 
     /// Get the scan number of the last spectrum
     pub fn last_spectrum(&self) -> i32 {
-        let index_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> i32>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("LastSpectrum"),
-            )
-            .unwrap();
+        let index_fn = export!(self.context, "LastSpectrum", fn(*mut c_void) -> i32);
         index_fn(self.raw_file_reader)
     }
 
@@ -1195,13 +1208,11 @@ impl RawFileReader {
     /// to acquire the RAW file.
     pub fn instrument_model(&self) -> InstrumentModel {
         self.validate_impl();
-        let instrument_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("InstrumentModel"),
-            )
-            .unwrap();
+        let instrument_fn = export!(
+            self.context,
+            "InstrumentModel",
+            fn(*mut c_void) -> RawVec<u8>
+        );
         let buf = instrument_fn(self.raw_file_reader);
         assert!(!buf.is_empty(), "Reader closed during metadata read");
         root::<InstrumentModelT>(&buf).unwrap();
@@ -1211,13 +1222,11 @@ impl RawFileReader {
     /// Retrieve descriptive metadata about the file and summary measures
     pub fn file_description(&self) -> FileDescription {
         self.validate_impl();
-        let descr_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("FileDescription"),
-            )
-            .unwrap();
+        let descr_fn = export!(
+            self.context,
+            "FileDescription",
+            fn(*mut c_void) -> RawVec<u8>
+        );
         let buf = descr_fn(self.raw_file_reader);
         assert!(!buf.is_empty(), "Reader closed during metadata read");
         root::<FileDescriptionT>(&buf).unwrap();
@@ -1230,13 +1239,11 @@ impl RawFileReader {
     /// empty string. Instead, this returns `None`.
     pub fn instrument_method(&self, index: u8) -> Option<InstrumentMethod> {
         self.validate_impl();
-        let descr_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void, i32) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("InstrumentMethod"),
-            )
-            .unwrap();
+        let descr_fn = export!(
+            self.context,
+            "InstrumentMethod",
+            fn(*mut c_void, i32) -> RawVec<u8>
+        );
         let buf = descr_fn(self.raw_file_reader, index as i32);
         if buf.is_empty() {
             return None;
@@ -1253,13 +1260,11 @@ impl RawFileReader {
     /// Get the number of instrument methods that are present in the file
     pub fn instrument_method_count(&self) -> usize {
         self.validate_impl();
-        let descr_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> u32>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("InstrumentMethodCount"),
-            )
-            .unwrap();
+        let descr_fn = export!(
+            self.context,
+            "InstrumentMethodCount",
+            fn(*mut c_void) -> u32
+        );
         let n = descr_fn(self.raw_file_reader);
         n as usize
     }
@@ -1267,13 +1272,7 @@ impl RawFileReader {
     /// Read the total ion current chromatogram spanning the entire MS run
     pub fn tic(&self) -> ChromatogramDescription {
         self.validate_impl();
-        let descr_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("GetTIC"),
-            )
-            .unwrap();
+        let descr_fn = export!(self.context, "GetTIC", fn(*mut c_void) -> RawVec<u8>);
         let buf = descr_fn(self.raw_file_reader);
         assert!(!buf.is_empty(), "Reader closed during metadata read");
         ChromatogramDescription::new(buf)
@@ -1282,13 +1281,7 @@ impl RawFileReader {
     /// Read the base peak current chromatogram spanning the entire MS run
     pub fn bpc(&self) -> ChromatogramDescription {
         self.validate_impl();
-        let descr_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("GetBPC"),
-            )
-            .unwrap();
+        let descr_fn = export!(self.context, "GetBPC", fn(*mut c_void) -> RawVec<u8>);
         let buf = descr_fn(self.raw_file_reader);
         assert!(!buf.is_empty(), "Reader closed during metadata read");
         ChromatogramDescription::new(buf)
@@ -1303,13 +1296,7 @@ impl RawFileReader {
 
     fn _impl_len(&self) -> usize {
         self.validate_impl();
-        let index_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> i32>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("SpectrumCount"),
-            )
-            .unwrap();
+        let index_fn = export!(self.context, "SpectrumCount", fn(*mut c_void) -> i32);
         index_fn(self.raw_file_reader) as usize
     }
 
@@ -1333,14 +1320,7 @@ impl RawFileReader {
     /// This method is called on `drop`.
     fn close(&mut self) {
         if !self.raw_file_reader.is_null() {
-            let close_fn = self
-                .context
-                .get_function_with_unmanaged_callers_only::<fn(*mut c_void)>(
-                    pdcstr!("librawfilereader.Exports, librawfilereader"),
-                    pdcstr!("Close"),
-                )
-                .unwrap();
-            close_fn(self.raw_file_reader);
+            (self.close_fn)(self.raw_file_reader);
             self.raw_file_reader = ptr::null_mut();
         }
     }
@@ -1353,8 +1333,7 @@ impl RawFileReader {
             return None;
         }
         self.validate_impl();
-        let buffer_fn = &self.vget;
-        let buffer = buffer_fn(
+        let buffer = (self.vget)(
             self.raw_file_reader,
             (index as i32) + 1,
             self.include_signal as i32,
@@ -1374,13 +1353,11 @@ impl RawFileReader {
         }
         self.validate_impl();
 
-        let buffer_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void, i32, i32) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("AdvancedPacketDataFor"),
-            )
-            .unwrap();
+        let buffer_fn = export!(
+            self.context,
+            "AdvancedPacketDataFor",
+            fn(*mut c_void, i32, i32) -> RawVec<u8>
+        );
 
         let buff = buffer_fn(self.raw_file_reader, (index as i32) + 1, include_sampled_noise as i32);
         (!buff.is_empty()).then(|| ExtendedSpectrumData::new(buff))
@@ -1394,10 +1371,11 @@ impl RawFileReader {
             return None;
         }
         self.validate_impl();
-        let buffer_fn = self.context.get_function_with_unmanaged_callers_only::<fn(*mut c_void, i32, i32, *mut RawVec<u8>, *mut RawVec<u8>) -> u32>(
-            pdcstr!("librawfilereader.Exports, librawfilereader"),
-            pdcstr!("GetSpectrumDataIndirect")
-        ).unwrap();
+        let buffer_fn = export!(
+            self.context,
+            "GetSpectrumDataIndirect",
+            fn(*mut c_void, i32, i32, *mut RawVec<u8>, *mut RawVec<u8>) -> u32
+        );
         let n = buffer_fn(self.raw_file_reader, (index as i32) + 1, centroid_spectra as i32, &mut mz_bytes, &mut intensity_bytes);
         if n == u32::MAX {
             return None;
@@ -1417,13 +1395,11 @@ impl RawFileReader {
         }
         self.validate_impl();
 
-        let buffer_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void, i32) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("GetRawTrailerValuesFor"),
-            )
-            .unwrap();
+        let buffer_fn = export!(
+            self.context,
+            "GetRawTrailerValuesFor",
+            fn(*mut c_void, i32) -> RawVec<u8>
+        );
 
         let buff = buffer_fn(self.raw_file_reader, (index as i32) + 1);
         (!buff.is_empty()).then(|| TrailerValues::new(buff))
@@ -1432,13 +1408,7 @@ impl RawFileReader {
     pub fn get_status_logs(&self) -> Option<StatusLogCollection> {
         self.validate_impl();
 
-        let descr_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("GetStatusLogs"),
-            )
-            .unwrap();
+        let descr_fn = export!(self.context, "GetStatusLogs", fn(*mut c_void) -> RawVec<u8>);
 
         let buff = descr_fn(self.raw_file_reader);
         (!buff.is_empty()).then(|| StatusLogCollection::new(buff))
@@ -1488,13 +1458,7 @@ impl RawFileReader {
     /// Retrieve the status of the .NET `RawFileReader`
     pub fn status(&self) -> RawFileReaderError {
         self.validate_impl();
-        let status_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> u32>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("Status"),
-            )
-            .unwrap();
+        let status_fn = export!(self.context, "Status", fn(*mut c_void) -> u32);
         let code = status_fn(self.raw_file_reader);
         code.into()
     }
@@ -1503,13 +1467,11 @@ impl RawFileReader {
     /// or may not be meaningful depending upon what went wrong.
     pub fn error_message(&self) -> Option<String> {
         self.validate_impl();
-        let status_fn = self
-            .context
-            .get_function_with_unmanaged_callers_only::<fn(*mut c_void) -> RawVec<u8>>(
-                pdcstr!("librawfilereader.Exports, librawfilereader"),
-                pdcstr!("GetErrorMessageFor"),
-            )
-            .unwrap();
+        let status_fn = export!(
+            self.context,
+            "GetErrorMessageFor",
+            fn(*mut c_void) -> RawVec<u8>
+        );
         let result = status_fn(self.raw_file_reader);
         if result.len() == 0 || result.len() == 1 && result[0] == 0 {
             return None;
@@ -1864,5 +1826,20 @@ mod test {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn missing_export_reports_its_name() {
+    let context = try_get_runtime().unwrap();
+    for _ in 0..2 {
+        let missing = try_export!(context, "MissingTestExport", fn());
+        assert!(
+            missing
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("MissingTestExport")
+        );
     }
 }
