@@ -5,7 +5,7 @@ using System.Text;
 using librawfilereader;
 using ThermoFisher.CommonCore.Data.Business;
 
-// dotnet run --project tests/indirect -- <RAW with stored centroid masses>
+// dotnet run --project tests/indirect -- [RAW with stored centroid masses]
 unsafe
 {
     static void Allocate(nuint size, RawVec* output)
@@ -20,12 +20,14 @@ unsafe
         &Exports.AdvancedPacketDataIndirect;
     delegate* unmanaged<nint, void> close = &Exports.Close;
     setup(&Allocate);
-    var path = Encoding.UTF8.GetBytes(args[0]);
+    var file = args.Length == 0 ? "tests/data/small.RAW" : args[0];
+    var path = Encoding.UTF8.GetBytes(file);
     nint token;
     fixed (byte* ptr = path) token = open((nint)ptr, path.Length);
+    if (token == 0) throw new Exception("Open failed");
     try
     {
-        using var reader = new RawFileReader(args[0]);
+        using var reader = new RawFileReader(file);
         var accessor = reader.Manager.CreateThreadAccessor();
         accessor.SelectInstrument(Device.MS, 1);
         accessor.IncludeReferenceAndExceptionData = true;
