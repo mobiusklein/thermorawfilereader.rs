@@ -23,21 +23,30 @@ use crate::schema::{
     SpectrumDescription, SpectrumMode, StatusLogCollectionT, TrailerValuesT,
 };
 
-// Every RawFileReader uses the single loader retained by try_get_runtime.
-// Each expansion resolves one export on demand, with its exact system ABI.
-macro_rules! export {
+// try_get_runtime retains a single loader for the life of the process.
+// An export missing from that assembly cannot appear on a subsequent lookup.
+macro_rules! try_export {
     ($loader:expr, $name:literal, fn($($arg:ty),*) $(-> $result:ty)?) => {{
         type Export = ManagedFunction<extern "system" fn($($arg),*) $(-> $result)?>;
-        static FUNCTION: std::sync::OnceLock<Export> = std::sync::OnceLock::new();
-        FUNCTION.get_or_init(|| {
-            $loader
-                .get_function_with_unmanaged_callers_only::<fn($($arg),*) $(-> $result)?>(
-                    pdcstr!("librawfilereader.Exports, librawfilereader"),
-                    pdcstr!($name),
-                )
-                .unwrap()
-        })
+        static FUNCTION: std::sync::OnceLock<Result<Export, String>> = std::sync::OnceLock::new();
+        FUNCTION
+            .get_or_init(|| {
+                $loader
+                    .get_function_with_unmanaged_callers_only::<fn($($arg),*) $(-> $result)?>(
+                        pdcstr!("librawfilereader.Exports, librawfilereader"),
+                        pdcstr!($name),
+                    )
+                    .map_err(|error| format!("Failed to resolve {}: {error}", $name))
+            })
+            .as_ref()
+            .map_err(|message| io::Error::other(message.clone()))
     }};
+}
+
+macro_rules! export {
+    ($($args:tt)*) => {
+        try_export!($($args)*).expect("Required managed export unavailable")
+    };
 }
 
 macro_rules! view_proxy {
@@ -1062,6 +1071,8 @@ pub struct RawFileReader {
     size: usize,
     include_signal: bool,
     centroid_spectra: bool,
+    /// Resolve cleanup before opening so Drop never has to look up a delegate.
+    close_fn: &'static ManagedFunction<extern "system" fn(*mut c_void)>,
     /// A FFI function pointer to get spectra through.
     vget: &'static ManagedFunction<extern "system" fn(*mut c_void, i32, i32, i32) -> RawVec<u8>>,
 }
@@ -1105,12 +1116,16 @@ impl RawFileReader {
             }
             dotnetrawfilereader_sys::DotNetRuntimeCreationError::IOError(r) => r,
         })?;
-        let open_fn = export!(context, "Open", fn(*const u8, i32) -> *mut c_void);
+        let open_fn = try_export!(context, "Open", fn(*const u8, i32) -> *mut c_void)?;
+        let close_fn = try_export!(context, "Close", fn(*mut c_void))?;
+        let buffer_fn = try_export!(
+            context,
+            "SpectrumDescriptionForWithOptions",
+            fn(*mut c_void, i32, i32, i32) -> RawVec<u8>
+        )?;
         let path: PathBuf = path.into();
         let path = path.to_string_lossy().to_string();
         let raw_file_reader = open_fn(path.as_ptr(), path.len() as i32);
-
-        let buffer_fn = export!(context, "SpectrumDescriptionForWithOptions", fn(*mut c_void, i32, i32, i32) -> RawVec<u8>);
 
         let mut handle = Self {
             raw_file_reader,
@@ -1118,6 +1133,7 @@ impl RawFileReader {
             include_signal: true,
             centroid_spectra: false,
             size: 0,
+            close_fn,
             vget: buffer_fn,
         };
 
@@ -1277,8 +1293,7 @@ impl RawFileReader {
     /// This method is called on `drop`.
     fn close(&mut self) {
         if !self.raw_file_reader.is_null() {
-            let close_fn = export!(self.context, "Close", fn(*mut c_void));
-            close_fn(self.raw_file_reader);
+            (self.close_fn)(self.raw_file_reader);
             self.raw_file_reader = ptr::null_mut();
         }
     }
@@ -1291,8 +1306,7 @@ impl RawFileReader {
             return None;
         }
         self.validate_impl();
-        let buffer_fn = &self.vget;
-        let buffer = buffer_fn(
+        let buffer = (self.vget)(
             self.raw_file_reader,
             (index as i32) + 1,
             self.include_signal as i32,
@@ -1326,7 +1340,11 @@ impl RawFileReader {
             return None;
         }
         self.validate_impl();
-        let buffer_fn = export!(self.context, "GetSpectrumDataIndirect", fn(*mut c_void, i32, i32, *mut RawVec<u8>, *mut RawVec<u8>) -> u32);
+        let buffer_fn = export!(
+            self.context,
+            "GetSpectrumDataIndirect",
+            fn(*mut c_void, i32, i32, *mut RawVec<u8>, *mut RawVec<u8>) -> u32
+        );
         let n = buffer_fn(self.raw_file_reader, (index as i32) + 1, centroid_spectra as i32, &mut mz_bytes, &mut intensity_bytes);
         Some(OwnedSpectrumData::new(mz_bytes, intensity_bytes, n as usize))
     }
@@ -1766,5 +1784,14 @@ mod test {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn missing_export_reports_its_name() {
+    let context = try_get_runtime().unwrap();
+    for _ in 0..2 {
+        let missing = try_export!(context, "MissingTestExport", fn());
+        assert!(missing.err().unwrap().to_string().contains("MissingTestExport"));
     }
 }
