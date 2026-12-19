@@ -583,6 +583,12 @@ impl ExtendedSpectrumData {
         Option<Cow<'_, [f32]>>,
         optcast
     );
+
+    /// Access the per-peak CommonCore `PeakOptions` bits, if available. Reference
+    /// (lock mass) peaks have bit 16 set and exception peaks bit 8.
+    pub fn flags(&self) -> Option<&[u8]> {
+        self.view().flags().map(|flags| flags.bytes())
+    }
 }
 
 /// The signal trace of a chromatogram

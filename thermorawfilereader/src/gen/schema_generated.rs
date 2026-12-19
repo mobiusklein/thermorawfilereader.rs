@@ -1111,8 +1111,8 @@ impl flatbuffers::SimpleToVerifyInSlice for TraceTypeT {}
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct InstrumentConfigurationT(pub [u8; 2]);
-impl Default for InstrumentConfigurationT {
-  fn default() -> Self {
+impl Default for InstrumentConfigurationT { 
+  fn default() -> Self { 
     Self([0; 2])
   }
 }
@@ -1239,8 +1239,8 @@ impl<'a> InstrumentConfigurationT {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct IsolationWindowT(pub [u8; 24]);
-impl Default for IsolationWindowT {
-  fn default() -> Self {
+impl Default for IsolationWindowT { 
+  fn default() -> Self { 
     Self([0; 24])
   }
 }
@@ -1399,8 +1399,8 @@ impl<'a> IsolationWindowT {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
 pub struct ActivationT(pub [u8; 24]);
-impl Default for ActivationT {
-  fn default() -> Self {
+impl Default for ActivationT { 
+  fn default() -> Self { 
     Self([0; 24])
   }
 }
@@ -2763,6 +2763,7 @@ impl<'a> ExtendedSpectrumDataT<'a> {
   pub const VT_SAMPLED_NOISE: flatbuffers::VOffsetT = 14;
   pub const VT_SAMPLED_NOISE_BASELINE: flatbuffers::VOffsetT = 16;
   pub const VT_SAMPLED_NOISE_MZ: flatbuffers::VOffsetT = 18;
+  pub const VT_FLAGS: flatbuffers::VOffsetT = 20;
 
   #[inline]
   pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
@@ -2774,6 +2775,7 @@ impl<'a> ExtendedSpectrumDataT<'a> {
     args: &'args ExtendedSpectrumDataTArgs<'args>
   ) -> flatbuffers::WIPOffset<ExtendedSpectrumDataT<'bldr>> {
     let mut builder = ExtendedSpectrumDataTBuilder::new(_fbb);
+    if let Some(x) = args.flags { builder.add_flags(x); }
     if let Some(x) = args.sampled_noise_mz { builder.add_sampled_noise_mz(x); }
     if let Some(x) = args.sampled_noise_baseline { builder.add_sampled_noise_baseline(x); }
     if let Some(x) = args.sampled_noise { builder.add_sampled_noise(x); }
@@ -2842,6 +2844,13 @@ impl<'a> ExtendedSpectrumDataT<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, f32>>>(ExtendedSpectrumDataT::VT_SAMPLED_NOISE_MZ, None)}
   }
+  #[inline]
+  pub fn flags(&self) -> Option<flatbuffers::Vector<'a, u8>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'a, u8>>>(ExtendedSpectrumDataT::VT_FLAGS, None)}
+  }
 }
 
 impl flatbuffers::Verifiable for ExtendedSpectrumDataT<'_> {
@@ -2859,6 +2868,7 @@ impl flatbuffers::Verifiable for ExtendedSpectrumDataT<'_> {
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, f32>>>("sampled_noise", Self::VT_SAMPLED_NOISE, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, f32>>>("sampled_noise_baseline", Self::VT_SAMPLED_NOISE_BASELINE, false)?
      .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, f32>>>("sampled_noise_mz", Self::VT_SAMPLED_NOISE_MZ, false)?
+     .visit_field::<flatbuffers::ForwardsUOffset<flatbuffers::Vector<'_, u8>>>("flags", Self::VT_FLAGS, false)?
      .finish();
     Ok(())
   }
@@ -2872,6 +2882,7 @@ pub struct ExtendedSpectrumDataTArgs<'a> {
     pub sampled_noise: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, f32>>>,
     pub sampled_noise_baseline: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, f32>>>,
     pub sampled_noise_mz: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, f32>>>,
+    pub flags: Option<flatbuffers::WIPOffset<flatbuffers::Vector<'a, u8>>>,
 }
 impl<'a> Default for ExtendedSpectrumDataTArgs<'a> {
   #[inline]
@@ -2885,6 +2896,7 @@ impl<'a> Default for ExtendedSpectrumDataTArgs<'a> {
       sampled_noise: None,
       sampled_noise_baseline: None,
       sampled_noise_mz: None,
+      flags: None,
     }
   }
 }
@@ -2927,6 +2939,10 @@ impl<'a: 'b, 'b, A: flatbuffers::Allocator + 'a> ExtendedSpectrumDataTBuilder<'a
     self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ExtendedSpectrumDataT::VT_SAMPLED_NOISE_MZ, sampled_noise_mz);
   }
   #[inline]
+  pub fn add_flags(&mut self, flags: flatbuffers::WIPOffset<flatbuffers::Vector<'b , u8>>) {
+    self.fbb_.push_slot_always::<flatbuffers::WIPOffset<_>>(ExtendedSpectrumDataT::VT_FLAGS, flags);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut flatbuffers::FlatBufferBuilder<'a, A>) -> ExtendedSpectrumDataTBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ExtendedSpectrumDataTBuilder {
@@ -2952,6 +2968,7 @@ impl core::fmt::Debug for ExtendedSpectrumDataT<'_> {
       ds.field("sampled_noise", &self.sampled_noise());
       ds.field("sampled_noise_baseline", &self.sampled_noise_baseline());
       ds.field("sampled_noise_mz", &self.sampled_noise_mz());
+      ds.field("flags", &self.flags());
       ds.finish()
   }
 }

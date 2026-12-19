@@ -966,6 +966,11 @@ namespace librawfilereader
                 resolutionsOffset = builder.EndVector();
             }
 
+            VectorOffset? flagsOffset = null;
+            if (peakData.Flags != null) {
+                flagsOffset = ExtendedSpectrumDataT.CreateFlagsVector(builder, Array.ConvertAll(peakData.Flags, flag => (byte)flag));
+            }
+
             VectorOffset? noiseBaselineOffset = null;
             VectorOffset? noiseMzOffset = null;
             VectorOffset? sampledNoiseOffset = null;
@@ -998,6 +1003,7 @@ namespace librawfilereader
             if (massOffset.HasValue) ExtendedSpectrumDataT.AddMass(builder, massOffset.Value);
             if (chargeOffset.HasValue) ExtendedSpectrumDataT.AddCharge(builder, chargeOffset.Value);
             if (resolutionsOffset.HasValue) ExtendedSpectrumDataT.AddResolution(builder, resolutionsOffset.Value);
+            if (flagsOffset.HasValue) ExtendedSpectrumDataT.AddFlags(builder, flagsOffset.Value);
 
             if (includeSampledNoise) {
                 if (noiseBaselineOffset.HasValue)
