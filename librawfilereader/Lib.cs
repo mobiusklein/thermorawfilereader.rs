@@ -878,7 +878,7 @@ namespace librawfilereader
                 var massSpan = massArr.AsSpan();
                 for (var i = 0; i < peakData.Length; i++)
                 {
-                    BinaryPrimitives.WriteDoubleLittleEndian(massSpan.Slice(i * 4), peakData.Masses[i]);
+                    BinaryPrimitives.WriteDoubleLittleEndian(massSpan.Slice(i * 8), peakData.Masses[i]);
                 }
                 *massOut = massArr;
             } else { massOut->Data = null; }
