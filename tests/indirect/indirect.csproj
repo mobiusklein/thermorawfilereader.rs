@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../librawfilereader/librawfilereader.csproj" />
+    <Reference Include="ThermoFisher.CommonCore.Data" HintPath="../../librawfilereader/lib/update/ThermoFisher.CommonCore.Data.dll" />
+  </ItemGroup>
+</Project>
