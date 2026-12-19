@@ -217,7 +217,15 @@ namespace librawfilereader
             PreviousMSLevels = new();
             TrailerMap = new();
             MSLevelCounts = new();
-            Status = Configure();
+            try
+            {
+                Status = Configure();
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         IRawDataPlus GetHandleRaw()
@@ -265,8 +273,12 @@ namespace librawfilereader
 
         public void Dispose()
         {
-            Manager.Dispose();
-            // Handle.Dispose();
+            try { System.Threading.Interlocked.Exchange(ref Manager, null)?.Dispose(); }
+            catch (Exception error)
+            {
+                try { Console.Error.WriteLine(error); }
+                catch (Exception) { /* Diagnostics must not escape Close. */ }
+            }
         }
 
         /// <summary>
@@ -866,7 +878,7 @@ namespace librawfilereader
                 var massSpan = massArr.AsSpan();
                 for (var i = 0; i < peakData.Length; i++)
                 {
-                    BinaryPrimitives.WriteDoubleLittleEndian(massSpan.Slice(i * 4), peakData.Masses[i]);
+                    BinaryPrimitives.WriteDoubleLittleEndian(massSpan.Slice(i * 8), peakData.Masses[i]);
                 }
                 *massOut = massArr;
             } else { massOut->Data = null; }
@@ -1626,7 +1638,7 @@ namespace librawfilereader
     {
         private static unsafe delegate*<nuint, RawVec*, void> ForeignAllocateMemory;
 
-        private static Dictionary<IntPtr, RawFileReader> OpenHandles = new Dictionary<nint, RawFileReader>();
+        private static Dictionary<IntPtr, ReaderLease> OpenHandles = new();
         private static IntPtr HandleCounter = 1;
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_set_memory_allocator")]
@@ -1685,68 +1697,98 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_open")]
         public static unsafe IntPtr Open(IntPtr textPtr, int textLength)
         {
-            var text = Marshal.PtrToStringUTF8(textPtr, textLength);
-            var handle = new RawFileReader(text);
-            IntPtr handleToken;
-            lock (OpenHandles)
+            RawFileReader handle = null;
+            try
             {
-                handleToken = HandleCounter;
-                HandleCounter += 1;
-                OpenHandles[handleToken] = handle;
+                var text = Marshal.PtrToStringUTF8(textPtr, textLength);
+                handle = new RawFileReader(text);
+                lock (OpenHandles)
+                {
+                    var token = HandleCounter++;
+                    OpenHandles.Add(token, new ReaderLease(handle));
+                    return token;
+                }
             }
-            return handleToken;
+            catch (Exception)
+            {
+                handle?.Dispose();
+                return IntPtr.Zero;
+            }
         }
 
-        private static RawFileReader GetHandleForToken(IntPtr handleToken)
+        // The registry owns one reference. Each in-flight export holds another
+        // until it returns, so a concurrent Close cannot invalidate its accessor.
+        private sealed class ReaderLease : IDisposable
         {
-            RawFileReader handle;
-            lock (OpenHandles)
+            public readonly RawFileReader Reader;
+            private int references = 1;
+
+            public ReaderLease(RawFileReader reader) => Reader = reader;
+
+            public static ReaderLease Acquire(IntPtr token)
             {
-                handle = OpenHandles[handleToken];
+                lock (OpenHandles)
+                {
+                    if (!OpenHandles.TryGetValue(token, out var lease)) return null;
+                    System.Threading.Interlocked.Increment(ref lease.references);
+                    return lease;
+                }
             }
-            return handle;
+
+            public void Dispose()
+            {
+                if (System.Threading.Interlocked.Decrement(ref references) == 0)
+                    Reader.Dispose();
+            }
         }
 
-        /// <summary>
-        /// Close the underlying handle, removing it from the map.
-        /// </summary>
-        /// <param name="handleToken"></param>
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_close")]
         public static unsafe void Close(IntPtr handleToken)
         {
+            ReaderLease lease;
             lock (OpenHandles)
             {
-                if (OpenHandles.ContainsKey(handleToken))
-                {
-                    OpenHandles.Remove(handleToken);
-                }
+                if (!OpenHandles.Remove(handleToken, out lease)) return;
             }
+            lease.Dispose();
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_close_all")]
         public static unsafe void CloseAll()
         {
-            OpenHandles.Clear();
+            ReaderLease[] leases;
+            lock (OpenHandles)
+            {
+                leases = OpenHandles.Values.ToArray();
+                OpenHandles.Clear();
+            }
+            foreach (var lease in leases) lease.Dispose();
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_first_spectrum")]
         public static unsafe int FirstSpectrum(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return reader.FirstSpectrum();
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_last_spectrum")]
         public static unsafe int LastSpectrum(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return reader.LastSpectrum();
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_spectrum_count")]
         public static unsafe int SpectrumCount(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return reader.SpectrumCount();
         }
 
@@ -1755,7 +1797,9 @@ namespace librawfilereader
         {
             try
             {
-                RawFileReader reader = GetHandleForToken(handleToken);
+                using var lease = ReaderLease.Acquire(handleToken);
+                if (lease == null) return (uint)RawFileReaderError.HandleNotFound;
+                var reader = lease.Reader;
                 return (uint)reader.Status;
             }
             catch
@@ -1767,14 +1811,18 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_signal_loading")]
         public static unsafe uint GetSignalLoading(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return (uint)(reader.IncludeSignal ? 1 : 0);
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_set_signal_loading")]
         public static unsafe void SetSignalLoading(IntPtr handleToken, uint value)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return;
+            var reader = lease.Reader;
             if (value == 0)
             {
                 reader.IncludeSignal = false;
@@ -1788,14 +1836,18 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_centroiding")]
         public static unsafe uint GetCentroidSpectra(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return (uint)(reader.CentroidSpectra ? 1 : 0);
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_set_centroiding")]
         public static unsafe void SetCentroidSpectra(IntPtr handleToken, uint value)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return;
+            var reader = lease.Reader;
             if (value == 0)
             {
                 reader.CentroidSpectra = false;
@@ -1815,7 +1867,9 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_spectrum_description_for")]
         public static unsafe RawVec SpectrumDescriptionFor(IntPtr handleToken, int scanNumber)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.SpectrumDescriptionFor(scanNumber);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1833,7 +1887,9 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_spectrum_description_for_with_options")]
         public static unsafe RawVec SpectrumDescriptionForWithOptions(IntPtr handleToken, int scanNumber, int includeSignal, int centroidSpectra)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.SpectrumDescriptionFor(scanNumber, includeSignal != 0, centroidSpectra != 0);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1851,7 +1907,9 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_spectrum_data_for")]
         public static unsafe RawVec SpectrumDataFor(IntPtr handleToken, int scanNumber, int centroidSpectra)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.SpectrumDataFor(scanNumber, centroidSpectra != 0);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1861,13 +1919,17 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_spectrum_data_indirect")]
         public static unsafe uint GetSpectrumDataIndirect(IntPtr handleToken, int scanNumber, int centroidSpectra, RawVec* mzOut, RawVec* intensityOut)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return uint.MaxValue;
+            var reader = lease.Reader;
             return reader.SpectrumDataIndirection(scanNumber, centroidSpectra == 1, mzOut, intensityOut);
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_advanced_packet_data_for")]
         public static unsafe RawVec AdvancedPacketDataFor(IntPtr handleToken, int scanNumber, int includeSampledNoise) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetAdvancedPacketData(scanNumber, includeSampledNoise != 0);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1884,7 +1946,9 @@ namespace librawfilereader
             RawVec* chargeOut,
             RawVec* resolutionOut)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return reader.GetAdvancedPacketDataIndirect(scanNumber, noiseOut, baselineOut, massOut, chargeOut, resolutionOut);
         }
 
@@ -1896,7 +1960,9 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_instrument_model")]
         public static unsafe RawVec InstrumentModel(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetInstrumentInfo();
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1905,7 +1971,9 @@ namespace librawfilereader
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_file_description")]
         public static unsafe RawVec FileDescription(IntPtr handleToken) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetFileMetadata();
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1914,7 +1982,9 @@ namespace librawfilereader
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_instrument_method")]
         public static unsafe RawVec InstrumentMethod(IntPtr handleToken, int method) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetInstrumentMethodFor(method);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1923,13 +1993,17 @@ namespace librawfilereader
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_instrument_method_count")]
         public static unsafe uint InstrumentMethodCount(IntPtr handleToken) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             return reader.GetInstrumentMethodCount();
         }
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_tic")]
         public static unsafe RawVec GetTIC(IntPtr handleToken) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetSummaryTrace(TraceType.TIC);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1939,7 +2013,9 @@ namespace librawfilereader
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_bpc")]
         public static unsafe RawVec GetBPC(IntPtr handleToken)
         {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetSummaryTrace(TraceType.BasePeak);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1948,7 +2024,9 @@ namespace librawfilereader
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_raw_trailer_values_for")]
         public static unsafe RawVec GetRawTrailerValuesFor(IntPtr handleToken, int scanNumber) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.GetRawTrailersForScan(scanNumber);
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
@@ -1957,7 +2035,9 @@ namespace librawfilereader
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_file_error_message")]
         public static unsafe RawVec GetErrorMessageFor(IntPtr handleToken) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var message = reader.FileErrorMessage();
             // Bad things happen if the string is length zero.
             // If the string is empty, instead operate on a string
@@ -1971,7 +2051,9 @@ namespace librawfilereader
 
         [UnmanagedCallersOnly(EntryPoint = "rawfilereader_get_status_logs")]
         public static unsafe RawVec GetStatusLogs(IntPtr handleToken) {
-            RawFileReader reader = GetHandleForToken(handleToken);
+            using var lease = ReaderLease.Acquire(handleToken);
+            if (lease == null) return default;
+            var reader = lease.Reader;
             var buffer = reader.StatusLogs();
             var bytes = buffer.ToSpan(buffer.Position, buffer.Length - buffer.Position);
             var size = bytes.Length;
