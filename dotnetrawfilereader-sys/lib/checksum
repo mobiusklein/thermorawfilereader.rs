@@ -12,4 +12,5 @@ cc0b43ce3192a89c10ad834f7d3d610e *dotnetrawfilereader-sys/lib/librawfilereader.d
 d0dddb96d8e0af6959cf977c9e2cc694 *dotnetrawfilereader-sys/lib/ThermoFisher.CommonCore.MassPrecisionEstimator.xml
 d116162edef21d2500f7a1a81c2c3eac *dotnetrawfilereader-sys/lib/ThermoFisher.CommonCore.RawFileReader.xml
 dac58a911bded9d7638473f5a42c6ca0 *dotnetrawfilereader-sys/lib/ThermoFisher.CommonCore.Data.xml
+eb68de21921ef2c78393ae6d0fc781ff *dotnetrawfilereader-sys/lib/librawfilereader.runtimeconfig.json
 ed31c780336d923ad73552a90ef651e9 *dotnetrawfilereader-sys/lib/OpenMcdf.dll

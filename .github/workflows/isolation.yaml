@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
+        runtime: ['8.0', '10.0']
     name: Test Suite In Container
     runs-on: ${{ matrix.os }}
     container:
@@ -25,7 +26,7 @@ jobs:
         run: |
             wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh
             chmod +x ./dotnet-install.sh
-            ./dotnet-install.sh -c 8.0 --runtime dotnet
+            ./dotnet-install.sh -c ${{ matrix.runtime }} --runtime dotnet
             export DOTNET_ROOT=$HOME/.dotnet
             export PATH=$PATH:$DOTNET_ROOT:$DOTNET_ROOT/tools
             echo "DOTNET_ROOT=$HOME/.dotnet" >> $GITHUB_ENV
@@ -36,9 +37,11 @@ jobs:
         with:
           command: test
       - name: Run cargo install
+        if: matrix.runtime == '8.0'
         run: |
            cargo install --path ./thermorawfilereader --root .
       - uses: actions/upload-artifact@v4
+        if: matrix.runtime == '8.0'
         with:
           name: fficheck
           path: bin/fficheck
