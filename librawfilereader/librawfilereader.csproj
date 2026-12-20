@@ -24,31 +24,30 @@
 
   <!--   -->
 
+  <!--
+    Dependencies are compiled against but not copied to the output. Instead each one is
+    embedded unmodified in librawfilereader.dll and loaded from there at runtime by
+    BundledAssemblies.cs, so the published output is a single managed DLL plus its
+    runtimeconfig.json.
+  -->
   <ItemGroup>
-    <Reference Include="ThermoFisher.CommonCore.BackgroundSubtraction">
-      <HintPath>lib/update/ThermoFisher.CommonCore.BackgroundSubtraction</HintPath>
-    </Reference>
-    <Reference Include="ThermoFisher.CommonCore.Data">
-      <HintPath>lib/update/ThermoFisher.CommonCore.Data.dll</HintPath>
-    </Reference>
-    <Reference Include="ThermoFisher.CommonCore.MassPrecisionEstimator">
-      <HintPath>lib/update/ThermoFisher.CommonCore.MassPrecisionEstimator.dll</HintPath>
-    </Reference>
-    <Reference Include="ThermoFisher.CommonCore.RawFileReader">
-      <HintPath>lib/update/ThermoFisher.CommonCore.RawFileReader</HintPath>
-    </Reference>
-    <Reference Include="ThermoFisher.CommonCore.RandomAccessReaderPlugin">
-      <HintPath>lib/update/ThermoFisher.CommonCore.RandomAccessReaderPlugin</HintPath>
-    </Reference>
-    <Reference Include="OpenMcdf">
-      <HintPath>lib/update/OpenMcdf.dll</HintPath>
-    </Reference>
-    <Reference Include="OpenMcdf.Extensions">
-      <HintPath>lib/update/OpenMcdf.Extensions.dll</HintPath>
-    </Reference>
+    <BundledDependency Include="lib/update/ThermoFisher.CommonCore.BackgroundSubtraction.dll" />
+    <BundledDependency Include="lib/update/ThermoFisher.CommonCore.Data.dll" />
+    <BundledDependency Include="lib/update/ThermoFisher.CommonCore.MassPrecisionEstimator.dll" />
+    <BundledDependency Include="lib/update/ThermoFisher.CommonCore.RawFileReader.dll" />
+    <BundledDependency Include="lib/update/ThermoFisher.CommonCore.RandomAccessReaderPlugin.dll" />
+    <BundledDependency Include="lib/update/OpenMcdf.dll" />
+    <BundledDependency Include="lib/update/OpenMcdf.Extensions.dll" />
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="@(BundledDependency)">
+      <Private>false</Private>
+    </Reference>
+    <EmbeddedResource Include="@(BundledDependency)">
+      <LogicalName>bundled/%(Filename)%(Extension)</LogicalName>
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>
