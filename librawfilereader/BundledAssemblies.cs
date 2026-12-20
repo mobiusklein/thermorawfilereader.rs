@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -26,6 +28,9 @@ namespace librawfilereader
 #pragma warning restore CA2255
         internal static void Install()
         {
+            var culture = new CultureInfo("en-US");
+            CultureInfo.DefaultThreadCurrentCulture = culture;
+            CultureInfo.CurrentCulture = culture;
             // hostfxr loads this library into its own isolated load context; resolve
             // dependencies there rather than in the default context.
             var self = typeof(BundledAssemblies).Assembly;
