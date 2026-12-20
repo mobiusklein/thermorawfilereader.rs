@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog],
 and this project adheres to [Semantic Versioning].
 
+## [0.9.0] - 2026-12-20
+
+### Added
+
+- Add reusable managed bundle from a per-user cache directory (#21)
+
+### Fixed
+
+- Closes #15
+
 ## [0.8.7] - 2026-12-03
 
 ### Fixed
@@ -241,7 +251,8 @@ and this project adheres to [Semantic Versioning].
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 
 <!-- Versions -->
-[unreleased]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.7...HEAD
+[unreleased]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.9.0...v0.9.0
 [0.8.7]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.7...v0.8.7
 [0.8.6]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.6...v0.8.6
 [0.8.5]: https://github.com/mobiusklein/thermorawfilereader.rs/compare/v0.8.5...v0.8.5
