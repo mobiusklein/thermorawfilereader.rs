@@ -83,6 +83,14 @@ public struct ExtendedSpectrumDataT : IFlatbufferObject
   public ArraySegment<byte>? GetSampledNoiseMzBytes() { return __p.__vector_as_arraysegment(18); }
 #endif
   public float[] GetSampledNoiseMzArray() { return __p.__vector_as_array<float>(18); }
+  public byte Flags(int j) { int o = __p.__offset(20); return o != 0 ? __p.bb.Get(__p.__vector(o) + j * 1) : (byte)0; }
+  public int FlagsLength { get { int o = __p.__offset(20); return o != 0 ? __p.__vector_len(o) : 0; } }
+#if ENABLE_SPAN_T
+  public Span<byte> GetFlagsBytes() { return __p.__vector_as_span<byte>(20, 1); }
+#else
+  public ArraySegment<byte>? GetFlagsBytes() { return __p.__vector_as_arraysegment(20); }
+#endif
+  public byte[] GetFlagsArray() { return __p.__vector_as_array<byte>(20); }
 
   public static Offset<librawfilereader.ExtendedSpectrumDataT> CreateExtendedSpectrumDataT(FlatBufferBuilder builder,
       VectorOffset massOffset = default(VectorOffset),
@@ -92,8 +100,10 @@ public struct ExtendedSpectrumDataT : IFlatbufferObject
       VectorOffset resolutionOffset = default(VectorOffset),
       VectorOffset sampled_noiseOffset = default(VectorOffset),
       VectorOffset sampled_noise_baselineOffset = default(VectorOffset),
-      VectorOffset sampled_noise_mzOffset = default(VectorOffset)) {
-    builder.StartTable(8);
+      VectorOffset sampled_noise_mzOffset = default(VectorOffset),
+      VectorOffset flagsOffset = default(VectorOffset)) {
+    builder.StartTable(9);
+    ExtendedSpectrumDataT.AddFlags(builder, flagsOffset);
     ExtendedSpectrumDataT.AddSampledNoiseMz(builder, sampled_noise_mzOffset);
     ExtendedSpectrumDataT.AddSampledNoiseBaseline(builder, sampled_noise_baselineOffset);
     ExtendedSpectrumDataT.AddSampledNoise(builder, sampled_noiseOffset);
@@ -105,7 +115,7 @@ public struct ExtendedSpectrumDataT : IFlatbufferObject
     return ExtendedSpectrumDataT.EndExtendedSpectrumDataT(builder);
   }
 
-  public static void StartExtendedSpectrumDataT(FlatBufferBuilder builder) { builder.StartTable(8); }
+  public static void StartExtendedSpectrumDataT(FlatBufferBuilder builder) { builder.StartTable(9); }
   public static void AddMass(FlatBufferBuilder builder, VectorOffset massOffset) { builder.AddOffset(0, massOffset.Value, 0); }
   public static VectorOffset CreateMassVector(FlatBufferBuilder builder, double[] data) { builder.StartVector(8, data.Length, 8); for (int i = data.Length - 1; i >= 0; i--) builder.AddDouble(data[i]); return builder.EndVector(); }
   public static VectorOffset CreateMassVectorBlock(FlatBufferBuilder builder, double[] data) { builder.StartVector(8, data.Length, 8); builder.Add(data); return builder.EndVector(); }
@@ -154,6 +164,12 @@ public struct ExtendedSpectrumDataT : IFlatbufferObject
   public static VectorOffset CreateSampledNoiseMzVectorBlock(FlatBufferBuilder builder, ArraySegment<float> data) { builder.StartVector(4, data.Count, 4); builder.Add(data); return builder.EndVector(); }
   public static VectorOffset CreateSampledNoiseMzVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<float>(dataPtr, sizeInBytes); return builder.EndVector(); }
   public static void StartSampledNoiseMzVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(4, numElems, 4); }
+  public static void AddFlags(FlatBufferBuilder builder, VectorOffset flagsOffset) { builder.AddOffset(8, flagsOffset.Value, 0); }
+  public static VectorOffset CreateFlagsVector(FlatBufferBuilder builder, byte[] data) { builder.StartVector(1, data.Length, 1); for (int i = data.Length - 1; i >= 0; i--) builder.AddByte(data[i]); return builder.EndVector(); }
+  public static VectorOffset CreateFlagsVectorBlock(FlatBufferBuilder builder, byte[] data) { builder.StartVector(1, data.Length, 1); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateFlagsVectorBlock(FlatBufferBuilder builder, ArraySegment<byte> data) { builder.StartVector(1, data.Count, 1); builder.Add(data); return builder.EndVector(); }
+  public static VectorOffset CreateFlagsVectorBlock(FlatBufferBuilder builder, IntPtr dataPtr, int sizeInBytes) { builder.StartVector(1, sizeInBytes, 1); builder.Add<byte>(dataPtr, sizeInBytes); return builder.EndVector(); }
+  public static void StartFlagsVector(FlatBufferBuilder builder, int numElems) { builder.StartVector(1, numElems, 1); }
   public static Offset<librawfilereader.ExtendedSpectrumDataT> EndExtendedSpectrumDataT(FlatBufferBuilder builder) {
     int o = builder.EndTable();
     return new Offset<librawfilereader.ExtendedSpectrumDataT>(o);
@@ -174,6 +190,7 @@ static public class ExtendedSpectrumDataTVerify
       && verifier.VerifyVectorOfData(tablePos, 14 /*SampledNoise*/, 4 /*float*/, false)
       && verifier.VerifyVectorOfData(tablePos, 16 /*SampledNoiseBaseline*/, 4 /*float*/, false)
       && verifier.VerifyVectorOfData(tablePos, 18 /*SampledNoiseMz*/, 4 /*float*/, false)
+      && verifier.VerifyVectorOfData(tablePos, 20 /*Flags*/, 1 /*byte*/, false)
       && verifier.VerifyTableEnd(tablePos);
   }
 }
